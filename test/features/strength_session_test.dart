@@ -13,7 +13,7 @@ import '../helpers/fakes.dart';
 class _MockVivApi extends Mock implements VivApi {}
 
 /// A Strength day served by the real assembly path (VIV-112).
-DayDetail _realStrengthDay({String? session}) => DayDetail.fromJson({
+DayDetail _realStrengthDay({String? session, List<Object> sets = const []}) => DayDetail.fromJson({
   'date': Dates.todayYmd(),
   'weekday': Dates.longWeekday(Dates.today()).toLowerCase(),
   'is_rest_day': false,
@@ -50,7 +50,7 @@ DayDetail _realStrengthDay({String? session}) => DayDetail.fromJson({
       'prescription_text': '1 × 15 @ RIR 2',
     },
   ],
-  if (session != null) 'session': {'status': session, 'sets': <Object>[]},
+  if (session != null) 'session': {'status': session, 'sets': sets},
 });
 
 void main() {
@@ -91,6 +91,24 @@ void main() {
     expect(find.textContaining('sport scientist'), findsNothing);
   });
 
+  test('a finished session reads as completed ("done" or "completed")', () {
+    for (final status in ['done', 'completed']) {
+      expect(SessionLog.fromJson({'status': status}).isCompleted, isTrue, reason: status);
+    }
+    expect(SessionLog.fromJson({'status': 'in_progress'}).isCompleted, isFalse);
+  });
+
+  testWidgets('a session finished earlier today can\'t be started again', (tester) async {
+    final day = _realStrengthDay(session: 'done');
+    await pumpScreen(
+      tester,
+      SessionDetailScreen(date: day.date),
+      extra: [dayDetailProvider(day.date).overrideWith((_) async => day)],
+    );
+    expect(find.text('Done for today'), findsOneWidget);
+    expect(find.text('Resume session'), findsNothing);
+  });
+
   group('live session', () {
     late _MockVivApi api;
     final empty = SessionLog.fromJson({'status': 'in_progress', 'sets': <Object>[]});
@@ -121,6 +139,29 @@ void main() {
         ],
       );
     }
+
+    testWidgets('a session already done skips the complete call', (tester) async {
+      final day = _realStrengthDay(
+        session: 'done',
+        sets: [
+          for (final (id, n) in [('ex1', 1), ('ex1', 2), ('ex2', 1)])
+            {'exercise_id': id, 'set_number': n, 'weight_kg': 20, 'reps': 8},
+        ],
+      );
+      await pumpScreen(
+        tester,
+        InSessionScreen(date: day.date),
+        extra: [
+          vivApiProvider.overrideWithValue(api),
+          dayDetailProvider(day.date).overrideWith((_) async => day),
+        ],
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Back to today'));
+      await tester.pumpAndSettle();
+      verifyNever(() => api.completeSession(any(), feedback: any(named: 'feedback')));
+      expect(find.text('Back to today'), findsNothing);
+    });
 
     testWidgets('back mid-workout asks before leaving', (tester) async {
       await pumpLive(tester);

@@ -72,7 +72,11 @@ class SessionLog {
   }
 
   factory SessionLog.fromJson(Json j) => SessionLog(
-    status: j.str('status') == 'completed' ? SessionStatus.completed : SessionStatus.inProgress,
+    // The spec says "completed"; the backend sends "done". Read both.
+    status: switch (j.str('status')) {
+      'done' || 'completed' => SessionStatus.completed,
+      _ => SessionStatus.inProgress,
+    },
     startedAt: DateTime.tryParse(j.strOr('started_at')),
     sets: j.list('sets', SetLog.fromJson),
     feedback: j.str('feedback'),
