@@ -145,10 +145,15 @@ class OnboardingDraft {
     this.cycleLength,
     this.periodLength,
     this.consent = false,
+    this.askName = true,
   });
 
   final CycleSituation? situation;
   final String name;
+
+  /// False after Sign in with Apple: the name comes from Apple (or stays
+  /// empty) and onboarding never asks for it.
+  final bool askName;
   final DateTime? dob;
   final double? weightKg;
   final double? heightCm;
@@ -165,7 +170,7 @@ class OnboardingDraft {
   final int? periodLength;
   final bool consent;
 
-  bool get aboutYouComplete => name.trim().isNotEmpty && dob != null;
+  bool get aboutYouComplete => (!askName || name.trim().isNotEmpty) && dob != null;
   bool get trainingComplete => activities.isNotEmpty && goal != null;
   bool get weekComplete => daysPerWeek != null && activityLevel != null;
   bool get cycleComplete =>
@@ -236,6 +241,7 @@ class OnboardingDraft {
       cycleLength: cycleLength ?? this.cycleLength,
       periodLength: periodLength ?? this.periodLength,
       consent: consent ?? this.consent,
+      askName: askName,
     );
   }
 }
@@ -245,7 +251,8 @@ class OnboardingDraftNotifier extends Notifier<OnboardingDraft> {
   OnboardingDraft build() {
     // Fresh draft per signed-in user; prefill the name from Apple/Google.
     final user = ref.watch(authStateProvider).value;
-    return OnboardingDraft(name: user?.displayName ?? '');
+    final profile = ref.read(signInProfileProvider)();
+    return OnboardingDraft(name: profile.name ?? user?.displayName ?? '', askName: !profile.apple);
   }
 
   void update(OnboardingDraft Function(OnboardingDraft d) change) => state = change(state);

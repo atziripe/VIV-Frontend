@@ -13,6 +13,8 @@ import 'package:viv/features/onboarding/onboarding_draft.dart';
 import 'package:viv/features/onboarding/onboarding_screens.dart';
 import 'package:viv/features/profile/pending_deletion_banner.dart';
 import 'package:viv/features/profile/privacy_screen.dart';
+import 'package:viv/features/profile/profile_screen.dart';
+import 'package:viv/features/auth/auth_repository.dart';
 
 import '../helpers/fakes.dart';
 
@@ -65,6 +67,47 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.pump(const Duration(milliseconds: 500));
   }
+
+  group('Delete account from You (App Review 5.1.1(v))', () {
+    testWidgets('one tap from You, same confirm and schedule', (tester) async {
+      await pumpScreen(
+        tester,
+        const ProfileScreen(),
+        auth: auth,
+        extra: [vivApiProvider.overrideWithValue(api)],
+      );
+      await confirm(tester, 'Delete account', 'Delete in 30 days');
+      verify(() => api.scheduleAccountDeletion()).called(1);
+    });
+
+    testWidgets('once scheduled it shows the date', (tester) async {
+      await pumpScreen(tester, const ProfileScreen(), auth: auth, me: _pendingMe);
+      await tester.ensureVisible(find.text('Delete account'));
+      expect(find.textContaining('Scheduled for'), findsOneWidget);
+    });
+  });
+
+  group('Sign in with Apple (App Review 4)', () {
+    testWidgets('About you never asks for the name', (tester) async {
+      await pumpScreen(
+        tester,
+        const AboutYouScreen(),
+        auth: auth,
+        extra: [
+          signInProfileProvider.overrideWithValue(
+            () => const SignInProfile(apple: true, name: 'Atziri'),
+          ),
+        ],
+      );
+      expect(find.text('What should we call you?'), findsNothing);
+      expect(find.text('Date of birth'), findsOneWidget);
+    });
+
+    testWidgets('email sign-ups still get the name field', (tester) async {
+      await pumpScreen(tester, const AboutYouScreen(), auth: auth);
+      expect(find.text('What should we call you?'), findsOneWidget);
+    });
+  });
 
   group('Delete account (30-day grace period)', () {
     testWidgets('schedules deletion and keeps the user signed in', (tester) async {

@@ -52,21 +52,8 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
       await showVivSheet<bool>(context, builder: (_) => _ConfirmSheet(copy)) == true;
 
   Future<void> _scheduleDeletion() async {
-    if (!await _confirm(_ConfirmCopy.schedule) || !mounted) return;
-    await _run(_Busy.schedule, () async {
-      final schedule = await _api.scheduleAccountDeletion();
-      ref.read(analyticsProvider).deletionScheduled();
-      ref.invalidate(meProvider);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Your account will be deleted on ${Dates.dayMonth(schedule.pendingDeletionAt)}.',
-            ),
-          ),
-        );
-      }
-    });
+    if (!await confirmAccountDeletion(context) || !mounted) return;
+    await _run(_Busy.schedule, () => scheduleAccountDeletion(context, ref));
   }
 
   Future<void> _cancelDeletion() => _run(_Busy.cancel, () async {
@@ -244,6 +231,28 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
           style: VivType.legal.copyWith(color: c.subtle),
         ),
       ],
+    );
+  }
+}
+
+/// "Delete your account?" sheet; true when she confirms.
+Future<bool> confirmAccountDeletion(BuildContext context) async =>
+    await showVivSheet<bool>(context, builder: (_) => const _ConfirmSheet(_ConfirmCopy.schedule)) ==
+    true;
+
+/// Schedules deletion (`DELETE /me`) and says when it happens. Throws on
+/// failure, for the caller to show.
+Future<void> scheduleAccountDeletion(BuildContext context, WidgetRef ref) async {
+  final schedule = await ref.read(vivApiProvider).scheduleAccountDeletion();
+  ref.read(analyticsProvider).deletionScheduled();
+  ref.invalidate(meProvider);
+  if (context.mounted) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          'Your account will be deleted on ${Dates.dayMonth(schedule.pendingDeletionAt)}.',
+        ),
+      ),
     );
   }
 }

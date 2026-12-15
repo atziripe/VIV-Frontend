@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import 'account_actions.dart';
+import 'privacy_screen.dart';
 import '../../core/theme/viv_theme.dart';
 import '../../core/utils/dates.dart';
 import '../../core/widgets/widgets.dart';
@@ -102,7 +103,11 @@ class ProfileScreen extends ConsumerWidget {
         ),
         const SettingsLabel('VIV'),
         SettingsGroup(
-          children: [MenuRow(title: 'Privacy & data', onTap: () => context.push(Routes.privacy))],
+          children: [
+            MenuRow(title: 'Privacy & data', onTap: () => context.push(Routes.privacy)),
+            // Kept one tap from here: App Review needs deletion easy to find.
+            const _DeleteAccountRow(),
+          ],
         ),
         const SizedBox(height: 14),
         Align(
@@ -121,6 +126,51 @@ class ProfileScreen extends ConsumerWidget {
             style: VivType.meta.copyWith(color: c.subtle),
           ),
       ],
+    );
+  }
+}
+
+/// "Delete account": the same confirm and 30-day schedule as Privacy & data.
+/// Once scheduled it shows the date and opens Privacy & data to cancel.
+class _DeleteAccountRow extends ConsumerStatefulWidget {
+  const _DeleteAccountRow();
+
+  @override
+  ConsumerState<_DeleteAccountRow> createState() => _DeleteAccountRowState();
+}
+
+class _DeleteAccountRowState extends ConsumerState<_DeleteAccountRow> {
+  bool _busy = false;
+
+  Future<void> _delete() async {
+    if (!await confirmAccountDeletion(context) || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await scheduleAccountDeletion(context, ref);
+    } catch (e) {
+      if (mounted) showErrorSnack(context, e);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pendingAt = ref.watch(meProvider).value?.pendingDeletionAt;
+    if (pendingAt != null) {
+      return MenuRow(
+        title: 'Delete account',
+        value: 'Scheduled for ${Dates.dayMonth(pendingAt)}',
+        onTap: () => context.push(Routes.privacy),
+      );
+    }
+    return MenuRow(
+      title: 'Delete account',
+      titleColor: context.viv.accent,
+      trailing: _busy
+          ? const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2))
+          : null,
+      onTap: _busy ? null : _delete,
     );
   }
 }

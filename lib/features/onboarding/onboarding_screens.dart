@@ -13,6 +13,7 @@ import '../../data/models/onboarding.dart';
 import '../../data/models/weekly_plan.dart';
 import '../../data/providers.dart';
 import '../../router/app_router.dart';
+import '../auth/auth_repository.dart';
 import '../profile/account_actions.dart';
 import 'onboarding_draft.dart';
 import '../../core/utils/legal_links.dart';
@@ -199,7 +200,24 @@ class AboutYouScreen extends ConsumerStatefulWidget {
 }
 
 class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
-  late final _name = TextEditingController(text: ref.read(onboardingDraftProvider).name);
+  final _name = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _name.text = ref.read(onboardingDraftProvider).name;
+    // The draft can be built before Apple's name reaches the Firebase user
+    // (it's saved right after sign-in): pick it up now if it's there.
+    if (ref.read(onboardingDraftProvider).name.trim().isEmpty) {
+      final name = ref.read(signInProfileProvider)().name;
+      if (name != null) {
+        _name.text = name;
+        Future.microtask(
+          () => ref.read(onboardingDraftProvider.notifier).update((d) => d.copyWith(name: name)),
+        );
+      }
+    }
+  }
 
   @override
   void dispose() {
@@ -237,15 +255,18 @@ class _AboutYouScreenState extends ConsumerState<AboutYouScreen> {
           ? () => _next(ref, context, 'about_you', Routes.training)
           : null,
       children: [
-        VivTextField(
-          label: 'What should we call you?',
-          controller: _name,
-          hint: 'First name',
-          textCapitalization: TextCapitalization.words,
-          autofillHints: const [AutofillHints.givenName],
-          onChanged: (v) => notifier.update((d) => d.copyWith(name: v)),
-        ),
-        const SizedBox(height: VivSpace.lg),
+        // Never asked after Sign in with Apple (App Review guideline 4).
+        if (draft.askName) ...[
+          VivTextField(
+            label: 'What should we call you?',
+            controller: _name,
+            hint: 'First name',
+            textCapitalization: TextCapitalization.words,
+            autofillHints: const [AutofillHints.givenName],
+            onChanged: (v) => notifier.update((d) => d.copyWith(name: v)),
+          ),
+          const SizedBox(height: VivSpace.lg),
+        ],
         const FieldLabel('Date of birth'),
         VivCard(
           onTap: _pickDob,

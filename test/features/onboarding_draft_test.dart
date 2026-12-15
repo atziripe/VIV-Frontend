@@ -67,6 +67,13 @@ void main() {
     expect(complete.weekComplete && complete.cycleComplete, isTrue);
   });
 
+  test('after Sign in with Apple the name is never required', () {
+    final apple = OnboardingDraft(askName: false, dob: DateTime(1991, 5, 2));
+    expect(apple.aboutYouComplete, isTrue);
+    expect(apple.copyWith(weightKg: 60).askName, isFalse);
+    expect(OnboardingDraft(dob: DateTime(1991, 5, 2)).aboutYouComplete, isFalse);
+  });
+
   test('every activity id is one of the 11 the backend accepts', () {
     const accepted = {
       'strength',
