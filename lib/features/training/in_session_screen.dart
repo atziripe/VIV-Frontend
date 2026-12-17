@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/analytics/analytics.dart';
+import '../../core/network/api_exception.dart';
 import '../../core/theme/viv_theme.dart';
 import '../../core/widgets/widgets.dart';
 import '../../data/api/viv_api.dart';
@@ -767,6 +768,9 @@ class _DoneViewState extends ConsumerState<_DoneView> {
   late final WeekProgress? _progress = ref.read(homeTodayProvider).value?.weekProgress;
 
   Future<void> _finish(SessionFeedback? feedback) async {
+    // Already completed (opened again after finishing): nothing to send,
+    // completing twice is a 400. Just go back.
+    if (widget.day.session?.isCompleted == true) return _backToToday();
     setState(() => _saving = true);
     try {
       final log = await ref
@@ -783,22 +787,34 @@ class _DoneViewState extends ConsumerState<_DoneView> {
                     : DateTime.now().toUtc().difference(started.toUtc()).inMinutes),
             setsLogged: log.setsCompleted ?? widget.setsDone,
           );
-      ref.invalidate(dayDetailProvider(widget.day.date));
-      ref.invalidate(recoveryCardProvider);
-      ref.invalidate(homeTodayProvider);
-      if (mounted) context.go(Routes.today);
+      _backToToday();
     } catch (e) {
+      // Finished from another screen or device in the meantime: it's done.
+      if (e is ApiException && e.isBadRequest && e.message.contains('already done')) {
+        return _backToToday();
+      }
       if (mounted) showErrorSnack(context, e);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
 
+  void _backToToday() {
+    ref.invalidate(dayDetailProvider(widget.day.date));
+    ref.invalidate(recoveryCardProvider);
+    ref.invalidate(homeTodayProvider);
+    if (mounted) context.go(Routes.today);
+  }
+
   @override
   Widget build(BuildContext context) {
     return SessionDoneView(
       sessionTitle: widget.day.displayTitle,
-      completedBefore: _progress?.completedSessions,
+      // Already counted this week when it was finished before.
+      completedBefore: switch (_progress?.completedSessions) {
+        final n? when widget.day.session?.isCompleted == true => n > 0 ? n - 1 : 0,
+        final n => n,
+      },
       total: _progress?.totalSessions ?? 0,
       adjusted: ref.watch(todayLoopProvider)?.decision == TodayDecision.adjusted,
       saving: _saving,

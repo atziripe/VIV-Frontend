@@ -13,6 +13,8 @@ import 'package:viv/features/onboarding/onboarding_draft.dart';
 import 'package:viv/features/onboarding/onboarding_screens.dart';
 import 'package:viv/features/profile/pending_deletion_banner.dart';
 import 'package:viv/features/profile/privacy_screen.dart';
+import 'package:viv/features/profile/profile_screen.dart';
+import 'package:viv/features/auth/auth_repository.dart';
 
 import '../helpers/fakes.dart';
 
@@ -66,12 +68,55 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
   }
 
+  group('Delete account from You (App Review 5.1.1(v))', () {
+    testWidgets('one tap from You, same confirm and schedule', (tester) async {
+      await pumpScreen(
+        tester,
+        const ProfileScreen(),
+        auth: auth,
+        extra: [vivApiProvider.overrideWithValue(api)],
+      );
+      await confirm(tester, 'Delete account', 'Delete in 30 days');
+      verify(() => api.scheduleAccountDeletion()).called(1);
+      verify(() => auth.signOut()).called(1);
+    });
+
+    testWidgets('once scheduled it shows the date', (tester) async {
+      await pumpScreen(tester, const ProfileScreen(), auth: auth, me: _pendingMe);
+      await tester.ensureVisible(find.text('Delete account'));
+      expect(find.textContaining('Scheduled for'), findsOneWidget);
+    });
+  });
+
+  group('Sign in with Apple (App Review 4)', () {
+    testWidgets('About you never asks for the name', (tester) async {
+      await pumpScreen(
+        tester,
+        const AboutYouScreen(),
+        auth: auth,
+        extra: [
+          signInProfileProvider.overrideWithValue(
+            () => const SignInProfile(apple: true, name: 'Atziri'),
+          ),
+        ],
+      );
+      expect(find.text('What should we call you?'), findsNothing);
+      expect(find.text('Date of birth'), findsOneWidget);
+    });
+
+    testWidgets('email sign-ups still get the name field', (tester) async {
+      await pumpScreen(tester, const AboutYouScreen(), auth: auth);
+      expect(find.text('What should we call you?'), findsOneWidget);
+    });
+  });
+
   group('Delete account (30-day grace period)', () {
-    testWidgets('schedules deletion and keeps the user signed in', (tester) async {
+    testWidgets('schedules deletion, signs out and says how to keep it', (tester) async {
       await pumpPrivacy(tester);
       await confirm(tester, 'Delete my account', 'Delete in 30 days');
       verify(() => api.scheduleAccountDeletion()).called(1);
-      verifyNever(() => auth.signOut());
+      verify(() => auth.signOut()).called(1);
+      expect(find.textContaining('Sign in before then to keep it.'), findsOneWidget);
     });
 
     testWidgets('a pending deletion offers to keep the account', (tester) async {
@@ -99,7 +144,27 @@ void main() {
     verify(() => api.setConsent(ConsentPurpose.aiProcessing, granted: true)).called(1);
   });
 
-  testWidgets('banner shows a pending deletion and cancels it', (tester) async {
+  testWidgets('signing back in keeps the account on its own', (tester) async {
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          ...await appOverrides(auth: auth, me: _pendingMe),
+          vivApiProvider.overrideWithValue(api),
+        ],
+        child: MaterialApp(
+          theme: VivTheme.light(),
+          home: const Scaffold(body: PendingDeletionBanner(child: Text('tab'))),
+        ),
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+    verify(() => api.cancelAccountDeletion()).called(1);
+    expect(find.text('Welcome back. Your account won\'t be deleted.'), findsOneWidget);
+  });
+
+  testWidgets('if keeping it fails, the banner stays with Cancel', (tester) async {
+    when(() => api.cancelAccountDeletion()).thenThrow(Exception('offline'));
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -113,6 +178,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    verify(() => api.cancelAccountDeletion()).called(1);
     expect(find.text('Your account will be deleted on 18 Nov.'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pump();

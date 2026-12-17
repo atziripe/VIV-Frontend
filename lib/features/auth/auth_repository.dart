@@ -105,6 +105,8 @@ class AuthRepository {
     final name = [apple.givenName, apple.familyName].whereType<String>().join(' ').trim();
     if (name.isNotEmpty && (result.user?.displayName ?? '').isEmpty) {
       await result.user?.updateDisplayName(name);
+      // So currentUser carries the name before onboarding reads it.
+      await _auth.currentUser?.reload();
     }
     return result.additionalUserInfo?.isNewUser ?? false;
   }
@@ -129,6 +131,35 @@ final authRepositoryProvider = Provider<AuthRepository>(
     onAppleAuthorized: (code) => ref.read(vivApiProvider).saveAppleAuthorizationCode(code),
   ),
 );
+
+/// Who signed in, as onboarding needs it.
+class SignInProfile {
+  const SignInProfile({this.apple = false, this.name});
+
+  /// Signed in with Apple: Apple already shared (or chose not to share) the
+  /// name, so VIV must not ask for it again (App Review guideline 4).
+  final bool apple;
+  final String? name;
+
+  /// The signed-in Firebase user, read fresh. Empty when nobody is signed
+  /// in or Firebase isn't set up (tests).
+  static SignInProfile current() {
+    try {
+      final user = FirebaseAuth.instance.currentUser;
+      if (user == null) return const SignInProfile();
+      final name = user.displayName?.trim();
+      return SignInProfile(
+        apple: user.providerData.any((p) => p.providerId == 'apple.com'),
+        name: name == null || name.isEmpty ? null : name,
+      );
+    } catch (_) {
+      return const SignInProfile();
+    }
+  }
+}
+
+/// Reads [SignInProfile.current]; overridden in tests.
+final signInProfileProvider = Provider<SignInProfile Function()>((_) => SignInProfile.current);
 
 final authStateProvider = StreamProvider<User?>(
   (ref) => ref.watch(authRepositoryProvider).authStateChanges(),

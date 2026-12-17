@@ -43,7 +43,19 @@ class YourInfoScreen extends ConsumerWidget {
           title: 'Your info',
           subtitle: 'Tap anything to change it. Your plan updates from the next session on.',
         ),
-        const SettingsLabel('Body', first: true),
+        // After Sign in with Apple the name can arrive empty: this is where
+        // she adds or changes it (optional, never asked in onboarding).
+        const SettingsLabel('You', first: true),
+        SettingsGroup(
+          children: [
+            SettingsRow(
+              label: 'Name',
+              value: me.name,
+              onTap: () => showEditNameSheet(context, initial: me.name),
+            ),
+          ],
+        ),
+        const SettingsLabel('Body'),
         SettingsGroup(
           children: [
             SettingsRow(
@@ -220,6 +232,10 @@ Future<void> showEditNumberSheet(
     build: build,
   ),
 );
+
+/// 08 · Edit the name: one text field, Save.
+Future<void> showEditNameSheet(BuildContext context, {required String initial}) =>
+    showVivSheet<void>(context, builder: (_) => _NameSheet(initial: initial));
 
 /// 08 · Edit a field, choice version: pills, "What changes", Save.
 Future<void> showEditChoiceSheet(
@@ -431,6 +447,53 @@ class _ChoiceSheetState extends ConsumerState<_ChoiceSheet> with _SaveProfile {
           ],
         ),
         if (widget.whatChanges != null) _WhatChanges(widget.whatChanges!),
+      ],
+    );
+  }
+}
+
+class _NameSheet extends ConsumerStatefulWidget {
+  const _NameSheet({required this.initial});
+
+  final String initial;
+
+  @override
+  ConsumerState<_NameSheet> createState() => _NameSheetState();
+}
+
+class _NameSheetState extends ConsumerState<_NameSheet> with _SaveProfile {
+  late final _name = TextEditingController(text: widget.initial);
+
+  @override
+  void dispose() {
+    _name.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final value = _name.text.trim();
+    return VivBottomSheet(
+      title: 'Name',
+      actions: [
+        PillButton(
+          label: 'Save',
+          busy: saving,
+          onPressed: value.isEmpty || value == widget.initial.trim()
+              ? null
+              : () => save(ProfileUpdate(name: value)),
+        ),
+      ],
+      children: [
+        VivTextField(
+          label: 'What should we call you?',
+          controller: _name,
+          hint: 'First name',
+          textCapitalization: TextCapitalization.words,
+          autofillHints: const [AutofillHints.givenName],
+          textInputAction: TextInputAction.done,
+          onChanged: (_) => setState(() {}),
+        ),
       ],
     );
   }

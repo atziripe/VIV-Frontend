@@ -52,21 +52,8 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
       await showVivSheet<bool>(context, builder: (_) => _ConfirmSheet(copy)) == true;
 
   Future<void> _scheduleDeletion() async {
-    if (!await _confirm(_ConfirmCopy.schedule) || !mounted) return;
-    await _run(_Busy.schedule, () async {
-      final schedule = await _api.scheduleAccountDeletion();
-      ref.read(analyticsProvider).deletionScheduled();
-      ref.invalidate(meProvider);
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Your account will be deleted on ${Dates.dayMonth(schedule.pendingDeletionAt)}.',
-            ),
-          ),
-        );
-      }
-    });
+    if (!await confirmAccountDeletion(context) || !mounted) return;
+    await _run(_Busy.schedule, () => scheduleAccountDeletion(context, ref));
   }
 
   Future<void> _cancelDeletion() => _run(_Busy.cancel, () async {
@@ -221,7 +208,7 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
           _ActionCard(
             title: 'Delete account',
             body:
-                'Your account, history and plan are deleted in 30 days. Change your mind '
+                'Your account, history and plan are deleted in 30 days. Sign back in '
                 'before then and nothing is lost.',
             buttonLabel: 'Delete my account',
             loading: _busy == _Busy.schedule,
@@ -246,6 +233,32 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
       ],
     );
   }
+}
+
+/// "Delete your account?" sheet; true when she confirms.
+Future<bool> confirmAccountDeletion(BuildContext context) async =>
+    await showVivSheet<bool>(context, builder: (_) => const _ConfirmSheet(_ConfirmCopy.schedule)) ==
+    true;
+
+/// Schedules deletion (`DELETE /me`), signs out and says when it happens.
+/// Signing back in before then keeps the account ([PendingDeletionBanner]).
+/// Throws on failure, for the caller to show.
+Future<void> scheduleAccountDeletion(BuildContext context, WidgetRef ref) async {
+  final schedule = await ref.read(vivApiProvider).scheduleAccountDeletion();
+  ref.read(analyticsProvider).deletionScheduled();
+  // The app-wide messenger: the note stays up on Welcome after sign-out.
+  final messenger = context.mounted ? ScaffoldMessenger.maybeOf(context) : null;
+  // No /me refetch first: a signed-in pending deletion means "she's back".
+  await signOutLocally(ref);
+  messenger?.showSnackBar(
+    SnackBar(
+      duration: const Duration(seconds: 8),
+      content: Text(
+        'Your account will be deleted on ${Dates.dayMonth(schedule.pendingDeletionAt)}. '
+        'Sign in before then to keep it.',
+      ),
+    ),
+  );
 }
 
 class _ActionCard extends StatelessWidget {
@@ -291,7 +304,7 @@ enum _ConfirmCopy {
   schedule(
     'Delete your account?',
     'Your account, check-ins, cycle history, sessions and meal plan are deleted in 30 '
-        'days. Until then VIV keeps working and you can cancel any time.',
+        'days. You\'ll be signed out. Sign back in before then to keep your account.',
     'Delete in 30 days',
   ),
   withdraw(
